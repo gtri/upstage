@@ -1,6 +1,6 @@
 # UPSTAGE Features
 
-These are the features.
+These pages describe the features of UPSTAGE.
 
 :::{toctree}
 :context: children

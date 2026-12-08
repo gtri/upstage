@@ -18,9 +18,12 @@ project:
     - file: features.md
       children:
         - file: features-actor.md
+        - file: features-entity-groups.md
         - file: features-knowledge.md
         - file: features-logging.md
         - file: features-states.md
+        - file: features-active-states.md
+        - file: features-events.md
         - file: features-tasks.md
         - file: features-task-networks.md
         - file: features-stage.md
