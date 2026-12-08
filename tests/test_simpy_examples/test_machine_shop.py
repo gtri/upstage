@@ -1,3 +1,9 @@
+# Copyright (C) 2026 by the Georgia Tech Research Institute (GTRI)
+
+# Licensed under the BSD 3-Clause License.
+# See the LICENSE file in the project root for complete license terms and disclaimers.
+
+
 # The machine shop example uses interrupts explicitly, as well as 
 # pre-emption. That makes a good test case that UPSTAGE can run SimPy.
 # https://simpy.readthedocs.io/en/latest/examples/machine_shop.html
@@ -81,7 +87,7 @@ class GetFixed(UP.Task):
         request = actor.knowledge.repairman.request()
         yield request
         yield UP.Timeout(REPAIR_TIME)
-        actor.knowledge.repairman.release(request)
+        yield UP.ResourceReleaseEvent(request)
         actor.broken = False
 
 
@@ -150,3 +156,6 @@ def test_machine_shop_example() -> None:
 
         # You can get data out!
         # machines[0]._state_histories["parts_made"]
+
+
+test_machine_shop_example()

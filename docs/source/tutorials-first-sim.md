@@ -1,1 +1,1 @@
-# First UPSTAGE Simulation
+# Comparing UPSTAGE to SimPy

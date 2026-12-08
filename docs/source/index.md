@@ -1,8 +1,6 @@
-# UPSTAGE
+# UPSTAGE Simulation Framework
 
-The Universal Platform for Simulating Tasks and Actors with Graphs and Events (UPSTAGE) library is a Python framework for creating robust, behavior-driven Discrete Event Simulations (DES).
-The primary goal of UPSTAGE is to enable the quick creation of simulations at any desired level of abstraction with built-in data recording, simulation integrity and runtime checks, and
-assistance for the usual pitfalls in custom discrete-event simulation: interrupts and cancellations.
+The Universal Platform for Simulating Tasks and Actors with Graphs and Events (UPSTAGE) library is a Python framework for creating robust, behavior-driven Discrete Event Simulations (DES). The primary goal of UPSTAGE is to enable the quick creation of simulations at any desired level of abstraction with built-in data recording, simulation integrity and runtime checks, and assistance for the usual pitfalls in custom discrete-event simulation: interrupts and cancellations.
 
 UPSTAGE - which is built on the [SimPy](https://simpy.readthedocs.io/en/latest/) library - contains two primary components that are assembled to create a broad array of simulations.
 
@@ -16,8 +14,8 @@ Additional features include:
 
 1. Context-aware EnvironmentContext , accessed via UpstageBase, enabling thread-safe simulation globals for the Stage and Named Entities (see below).
 2. Active States, such as LinearChangingState which represent continuous-time attributes of actors at discrete points.
-3. Named Entitites in a thread-safe global context, enabling easier "director" logic creation with fewer args in your code
-4. The stage: a global context variable for simulation properties and attributes. This enables under-the-hood coordination of motion, geography, and other features.
+3. Named Entitites in a thread-safe global context, enabling easier "director" logic creation with fewer args in your code and access to all `Actor`s.
+4. The Stage: a global context variable for simulation properties and attributes. This enables under-the-hood coordination of motion, geography, and other features.
 5. All States are recordable, and some record dataclass and dictionary values.
 6. Numerous runtime checks and error handling for typical DES pitfalls: based on years of custom DES-building experience.
 7. And more!
@@ -60,3 +58,11 @@ in PRs, see [CONTRIBUTING.MD](https://github.com/gtri/upstage/blob/main/CONTRIBU
 ## License and Attribution
 
 This software is licensed under the BSD 3-Clause. Please see the `LICENSE` file in the repository for details.
+
+## Differences from `<=0.4.x` versions
+
+* No more Rehearsal capabilities
+  * Rehearsal was rarely used, and added a layer of complexity that complicated `Task` creation and running. Given the abilities of AI and other coding tools, concerns about `DRY` are lessened, and planning can be done in numerous ways.
+* No more custom events
+  * UPSTAGE's custom events were made to handle rehearsal. Without rehearsing, standard SimPy events are feasible.
+* `Actor`s are now dataclass-like, allowing more friendly experiences for your IDE, type checker, and robot.

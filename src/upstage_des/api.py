@@ -29,9 +29,14 @@ from upstage_des.events import (
     AllOf,
     AnyOf,
     Event,
+    EventHelp,
+    EvtOrTimeout,
+    ResourceReleaseEvent,
     Timeout,
+    get_event_value,
     make_random_timeout,
     make_timeout,
+    make_timeout_or_event,
     make_timeout_until,
 )
 from upstage_des.states import (
@@ -75,6 +80,7 @@ __all__ = [
     "make_timeout",
     "make_random_timeout",
     "make_timeout_until",
+    "make_timeout_or_event",
     "Timeout",
     "AnyOf",
     "AllOf",
@@ -93,4 +99,8 @@ __all__ = [
     "TerminalTask",
     "SimulationEnd",
     "ResourceState",
+    "EvtOrTimeout",
+    "get_event_value",
+    "EventHelp",
+    "ResourceReleaseEvent",
 ]

@@ -9,12 +9,12 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 import pytest
-from simpy import Environment, Process
+from simpy import Environment, Process, Resource
 
 from upstage_des.actor import EMPTY_KNOWLEDGE, Actor, Knowledge
 from upstage_des.base import SIMPY_GEN, EnvironmentContext, SimulationError
-from upstage_des.events import Timeout
-from upstage_des.states import LinearChangingState, State
+from upstage_des.events import ResourceReleaseEvent, Timeout
+from upstage_des.states import LinearChangingState, ResourceState, State
 from upstage_des.tasks import DecisionTask, InterruptStates, Task, TASK_GEN, TerminalTask
 
 @dataclass
@@ -487,3 +487,43 @@ def test_task_knowledge() -> None:
         env.run(until=2.2)
         assert act.knowledge.ONE is EMPTY_KNOWLEDGE
         assert act.knowledge.TWO is EMPTY_KNOWLEDGE
+
+
+def test_task_holding_resource() -> None:
+    class Act(Actor):
+        res: Resource = ResourceState(
+            default=Resource,
+            default_kwargs={"capacity": 2},
+        ).create()
+
+    class ResTask(Task):
+        def task(self, *, actor: Act) -> TASK_GEN:
+            get_res = actor.res.request()
+            yield get_res
+
+    class ResTask2(Task):
+            def task(self, *, actor: Act) -> TASK_GEN:
+                get_res = actor.res.request()
+                yield get_res
+                yield self.env.timeout(0.7)
+                yield ResourceReleaseEvent(get_res)
+
+    with EnvironmentContext() as env:
+        a = Act(name='Example')
+        t = ResTask()
+        assert a.res.count == 0
+        assert a.res.capacity == 2
+        with pytest.raises(
+            SimulationError,
+            match="Resources are being held",
+        ):
+            t.run(actor=a)
+            env.run()
+        t2 = ResTask2()
+        t2.run(actor=a)
+        env.run(0.5)
+        assert a.res.count == 2
+        env.run(1)
+        assert a.res.count == 1
+
+test_task_holding_resource()

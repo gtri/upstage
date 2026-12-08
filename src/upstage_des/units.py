@@ -5,6 +5,8 @@
 
 """Unit conversion help."""
 
+from upstage_des.base import get_stage
+
 _distance_to_m = {
     "mm": 0.001,
     "cm": 0.01,
@@ -90,3 +92,38 @@ def speed_convert(value: float, dist1: str, time1: str, dist2: str, time2: str) 
     d = unit_convert(1, dist1, dist2)
     t = unit_convert(1, time1, time2)
     return value * d / t
+
+
+def make_time_string(time: float, units: str | None = None) -> str:
+    """Print the time, using the simulation time.
+
+    This can be run in an environment context and the units input ignored.
+
+    Args:
+        time (float): The sim time
+        units (str, optional): Units to use. Otherwise, try the Stage units.
+
+    Returns:
+        str: A "days hour minutes seconds" formatted string.
+    """
+    if units is None:
+        try:
+            units = get_stage().time_unit
+        except Exception as e:
+            e.add_note("No environment set or `time_unit` not set.")
+            raise e
+    base_time_s = unit_convert(time, units, "seconds")
+    d = int(base_time_s // 86400)
+    h = int((base_time_s % 86400) // 3600)
+    m = int((base_time_s % 3600) // 60)
+    s = base_time_s % 60
+    parts = []
+    if d:
+        parts.append(f"{d}d")
+    if h:
+        parts.append(f"{h:02d}h")
+    if m:
+        parts.append(f"{m:02d}m")
+    if s or not parts:
+        parts.append(f"{s:04.2f}s")
+    return " ".join(parts)

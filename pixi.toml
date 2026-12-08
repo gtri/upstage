@@ -1,10 +1,7 @@
-[project]
+[workspace]
 name = "upstage-des"
 channels = ["conda-forge"]
-platforms = ["linux-64", "osx-64", "osx-arm64", "win-64"]
-
-[pypi-dependencies]
-upstage_des = { path=".", editable=true}
+platforms = ["linux-64", "osx-arm64", "win-64"]
 
 [dependencies]
 python = ">=3.12"
@@ -74,6 +71,7 @@ cwd = "docs/source"
 
 [environments.dev]
 features = [
+  "deps-src",
   "deps-lint",
   "deps-test",
   "deps-docs",
@@ -89,6 +87,7 @@ features = [
 [environments.py312]
 features  = [
   "py312",
+  "deps-src",
   "deps-lint",
   "deps-test",
   "deps-docs",
@@ -102,6 +101,7 @@ features  = [
 [environments.py313]
 features  = [
   "py313",
+  "deps-src",
   "deps-lint",
   "deps-test",
   "deps-docs",
@@ -113,6 +113,7 @@ features  = [
 [environments.py314]
 features  = [
   "py314",
+  "deps-src",
   "deps-lint",
   "deps-test",
   "deps-docs",
@@ -121,6 +122,9 @@ features  = [
   "tasks-test",
 ]
 
+
+[feature.deps-src.pypi-dependencies]
+upstage_des = { path=".", editable=true}
 
 [feature.py312.dependencies]
 python = "3.12.*"

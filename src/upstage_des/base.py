@@ -401,7 +401,10 @@ def get_entities_by_class(class_name: str) -> list[Any]:
     return registry.get(class_name, [])
 
 
-PROC = Generator[SimpyEvent, Any, None]
+# Processes may return a value through ``Process.value``.  Keep the return
+# type open so helpers such as ``make_timeout_or_event`` can provide a typed
+# result to callers that yield the process.
+PROC = Generator[SimpyEvent, Any, Any]
 
 
 def process(

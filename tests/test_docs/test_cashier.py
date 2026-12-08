@@ -14,7 +14,14 @@ import pytest
 import upstage_des.api as UP
 import simpy as SIM
 
-from upstage_des.events import get_event_value, is_event_complete, make_random_timeout, make_timeout_until
+from upstage_des.events import (
+    EvtOrTimeout,
+    get_event_value,
+    make_random_timeout,
+    make_timeout_or_event,
+    make_timeout_until,
+)
+from upstage_des.units import make_time_string
 
 
 class CheckoutLane(UP.Actor):
@@ -64,7 +71,6 @@ class Arrive(UP.DecisionTask):
 class WaitInLane(UP.Task):
     def task(self, *, actor: Cashier) -> UP.TASK_GEN:
         lane = actor.knowledge.lane
-        customer_get = lane.customer_queue.get()
 
         actor.activate_linear_state("time_worked", 1.0, task=self)
         time_of_break = actor.get_time_for_state_goal(
@@ -74,17 +80,16 @@ class WaitInLane(UP.Task):
         assert time_of_break is not None
 
         timeout = make_timeout_until(until_time=time_of_break)
-        evt = customer_get | timeout
-        yield evt
+        result: EvtOrTimeout = yield make_timeout_or_event(timeout, lane.customer_queue.get())
 
         actor.deactivate_all_states(task=self)
 
-        if is_event_complete(timeout):
+        if result.winner == "Timeout":
             # go on break
             self.set_actor_task_queue(actor, ["Break"])
             return
 
-        customer: Customer = get_event_value(customer_get)
+        customer: Customer = get_event_value(result.get_event())
         customer.events = "Starting"
         for _ in range(customer.number_of_items):
             yield UP.Timeout(actor.scan_speed_per_item)
@@ -158,7 +163,6 @@ def customer_spawning(
             number_of_items=rng.randint(10, 60),
             payment_method=rng.choice(["cash", "card"])
         )
-        # Turn the upstage event into the simpy event.
         yield lane.customer_queue.put(cust)
 
 
@@ -173,14 +177,23 @@ def test_the_customer_error() -> None:
         with pytest.raises(TypeError):
             c.payment_method = "bitcoin" # type: ignore[assignment]
 
+
 def test_cashier() -> None:
     # Run the simple model
-    with UP.EnvironmentContext(random_seed=345871) as env:
+    import logging
+    logging.getLogger("upstage_des").setLevel(logging.INFO)
+    logging.basicConfig()
+
+    with UP.EnvironmentContext(
+        random_seed=345871,
+        stage=UP.Stage(time_unit='minutes'),
+    ) as env:
         cashier = Cashier(
             name="Theoden",
             scan_speed_per_item=5 / 3600.,
             break_time=15.0 / 60,
             work_until_break=2.0,
+            debug_logging=True,
         )
         assert cashier.knowledge.lane is UP.EMPTY_KNOWLEDGE
 
@@ -207,8 +220,13 @@ def test_cashier() -> None:
             )
         )
         env.run()
-        print(f"Time of completion: {env.now}")
+        print(f"Time of completion: {env.now:.3f}")
         print(f"Total items scanned: {cashier.items_scanned}")
-        print(cashier._state_histories["items_scanned"])
+        print(list(cashier._state_histories["items_scanned"])[:4])
+        # for testing purposes..
+        ts = make_time_string(env.now)
+        assert ts == "18m 37.92s", f"time was {ts}"
+    ts = make_time_string(24.14, units='hours')
+    assert ts == "1d 08m 24.00s", f"time was {ts}"
 
 test_cashier()

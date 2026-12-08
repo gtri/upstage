@@ -40,7 +40,7 @@ classifiers = [
   "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
-  "simpy>=4",
+  "simpy>=4,<5",
 ]
 optional-dependencies.docs = [
   "myst-parser",

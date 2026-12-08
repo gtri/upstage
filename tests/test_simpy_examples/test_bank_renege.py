@@ -54,7 +54,7 @@ class CustomerTask(UP.Task):
             yield UP.Timeout(10, time_units="minutes")
         
         # No matter what, give the teller back
-        actor.bank.tellers.release(get_teller)
+        yield UP.ResourceReleaseEvent(get_teller)
         
         actor.status = "Leaving"
 
@@ -84,7 +84,8 @@ def spawn_customers(sd: SimulationData, bank: Bank, env: SIM.Environment) -> Non
         cust = Customer(
             name=f"Customer {i}",
             bank=bank,
-            tolerance=(sd.min_patience, sd.max_patience)
+            tolerance=(sd.min_patience, sd.max_patience),
+            debug_logging=True,
         )
         t = CustomerTask()
         t.run(actor=cust)
@@ -94,7 +95,7 @@ def spawn_customers(sd: SimulationData, bank: Bank, env: SIM.Environment) -> Non
 def test_bank_example() -> None:
     sd = SimulationData()
 
-    stage = UP.Stage(time_unit="minutes")
+    stage = UP.Stage(time_unit="hours")
     with UP.EnvironmentContext(stage=stage, random_seed=2365867) as env:
         bank = Bank(
             name="First Bank of UPSTAGE",

@@ -18,14 +18,16 @@ from upstage_des.api import (
 from upstage_des.events import (
     AllOf,
     AnyOf,
+    EvtOrTimeout,
     Event,
     Timeout,
     _cancel_event,
     get_event_value,
     is_event_complete,
     make_timeout,
-    make_timeout_until,
     make_random_timeout,
+    make_timeout_until,
+    make_timeout_or_event,
 )
 from upstage_des.base import SIMPY_GEN, Stage
 
@@ -199,6 +201,29 @@ def test_or_event() -> None:
         env.run()
         # SimPy still runs the simulation long enough to finish the timeout
         assert data["time"] == 1.0
+
+
+def test_timeout_or_event_event_wins() -> None:
+    with EnvironmentContext() as env:
+        event = Event()
+        result: dict[str, EvtOrTimeout] = {}
+
+        def trigger_event() -> SIMPY_GEN:
+            yield Timeout(0.5)
+            event.succeed()
+
+        def wait_for_event() -> SIMPY_GEN:
+            ans = yield make_timeout_or_event(Timeout(1.0), event)
+            assert isinstance(ans, EvtOrTimeout)
+            result["value"] = ans
+
+        env.process(trigger_event())
+        env.process(wait_for_event())
+        env.run()
+
+        outcome = result["value"]
+        assert outcome.winner == "Event"
+        assert outcome.get_event() is event
 
 
 def test_composite() -> None:

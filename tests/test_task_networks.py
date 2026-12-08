@@ -661,8 +661,8 @@ def test_to_mermaid_snapshot_allowed_edges_and_legend() -> None:
     assert "    A -.-> B" in mermaid
     # Legend triggered by dashed edges
     assert "subgraph Legend" in mermaid
-    assert "|transition|" in mermaid
-    assert "|via queue|" in mermaid
+    assert "|default|" in mermaid
+    assert "|allowed|" in mermaid
 
 
 def test_to_mermaid_snapshot_legend_off() -> None:

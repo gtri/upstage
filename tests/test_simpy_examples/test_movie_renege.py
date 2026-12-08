@@ -1,3 +1,9 @@
+# Copyright (C) 2026 by the Georgia Tech Research Institute (GTRI)
+
+# Licensed under the BSD 3-Clause License.
+# See the LICENSE file in the project root for complete license terms and disclaimers.
+
+
 from dataclasses import dataclass
 
 import simpy as SIM
@@ -33,7 +39,10 @@ class MGKnow(UP.Knowledge):
 
 class Moviegoer(UP.Actor):
     """A buyer of tickets for a movie in a theater."""
-    knowledge: MGKnow = UP.State(default_factory=MGKnow.make_blank).create()
+    knowledge: MGKnow = UP.State(
+        default_factory=MGKnow.make_blank
+    ).create()
+    saw_movie: bool = UP.State(default=False, recording=True).create()
 
 
 class ArriveAndWait(UP.Task):
@@ -56,7 +65,7 @@ class ArriveAndWait(UP.Task):
             theater.num_renegers[movie] += 1
             actor.write_to_log(f"'{movie}' is sold out")
             self.set_actor_task_queue(actor, ["GoHome"])
-            req.cancel()
+            yield UP.ResourceReleaseEvent(req)
             return
 
         # If there aren't enough tickets, go home
@@ -64,7 +73,7 @@ class ArriveAndWait(UP.Task):
             actor.write_to_log(f"Arguing because we can't see {movie}")
             yield UP.Timeout(0.5)
             self.set_actor_task_queue(actor, ["GoHome"])
-            theater.counter.release(req)
+            yield UP.ResourceReleaseEvent(req)
             return
 
         theater.available[movie] -= n_tickets
@@ -73,12 +82,13 @@ class ArriveAndWait(UP.Task):
         # happen here. That way, if a sellout needed to cause further action
         # it could be implemented in the right spot.
         theater.check_sellout(movie)
-        theater.counter.release(req)
+        yield UP.ResourceReleaseEvent(req)
         self.set_actor_task_queue(actor, ["WatchMovie"])
 
 
 class WatchMovie(UP.Task):
     def task(self, *, actor: Moviegoer) -> UP.TASK_GEN:
+        actor.saw_movie = True
         yield make_random_timeout(1.5, 2.2)
         self.set_actor_task_queue(actor, ["GoHome"])
 
@@ -152,9 +162,12 @@ def test_movie_renege() -> None:
         env.run(until=SIM_TIME)
 
         # grab all the moviegoers and make sure the data make sense.
-        # mgoers: list[Moviegoer] = UP.get_entities_by_class("Moviegoer")
+        mgoers: list[Moviegoer] = UP.get_entities_by_class("Moviegoer")
+        for goer in mgoers:
+            if goer.saw_movie:
+                print(goer._state_histories["saw_movie"])
 
-        # Tuned the sim to make some people leave the line.
+        # Tuned the sim to make people leave the line.
         assert any(v > 0 for v in cineplex.num_renegers.values())
 
 

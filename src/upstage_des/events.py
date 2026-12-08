@@ -5,22 +5,26 @@
 
 """Classes for UPSTAGE events that feed to simpy."""
 
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
+from dataclasses import dataclass
 from typing import Any as tyAny
+from typing import Literal, cast
 
 import simpy as SIM
+from simpy.events import Condition, ConditionValue
 from simpy.resources.base import Get as SIMGet
 from simpy.resources.base import Put as SIMPut
 from simpy.resources.container import ContainerGet
 from simpy.resources.resource import Request as SIMReq
 
-from upstage_des.base import SimulationError, get_env, get_stage
+from upstage_des.base import SimulationError, get_env, get_stage, process
 from upstage_des.units import unit_convert
 
 __all__ = (
     "make_timeout",
     "make_timeout_until",
     "make_random_timeout",
+    "make_timeout_or_event",
     "Timeout",
     "Event",
     "AnyOf",
@@ -69,7 +73,7 @@ def _event_has_resource_request(event: SIM.Event) -> list[tuple[SIMReq, SIM.Reso
     """If the event is or holds a resource request, return the resource(s)."""
     if isinstance(event, SIMReq):
         return [(event, event.resource)]
-    elif isinstance(event, SIM.AnyOf | SIM.AllOf):
+    elif isinstance(event, Condition):
         ans = sum((_event_has_resource_request(evt) for evt in event._events), start=[])
         return ans
     return []
@@ -126,7 +130,7 @@ def is_event_complete(event: SIM.Event) -> bool:
     return event.processed
 
 
-def get_event_value(event: Event | SIMGet) -> tyAny:
+def get_event_value(event: SIM.Event | SIMGet) -> tyAny:
     """Get a value and assert it's not none.
 
     Args:
@@ -204,12 +208,91 @@ def make_random_timeout(
     return make_timeout(t_random, time_units, value)
 
 
-class EVENT_HELP:
+@dataclass
+class EvtOrTimeout:
+    winner: Literal["Timeout", "Event", "None"]
+    event: SIM.Event | None
+
+    def get_event(self) -> SIM.Event:
+        """Get the event from an EvtOrTimeout.
+
+        Timeouts won't have an event.
+
+        Raises:
+            ValueError: If the data are not aligned in the attributes.
+
+        Returns:
+            SIM.Event: The event that won.
+        """
+        if self.winner != "Event":
+            raise ValueError("Asking for event when the event didn't win.")
+        if not isinstance(self.event, SIM.Event):
+            raise ValueError("Event wasn't stored properly.")
+        return self.event
+
+
+@process
+def make_timeout_or_event(
+    timeout: SIM.Event, event: SIM.Event
+) -> Generator[SIM.Event, None, EvtOrTimeout]:
+    """Wait for either ``timeout`` or ``event``.
+
+    The returned object is a :class:`simpy.Process`, so it can be yielded by an
+    UPSTAGE task (and its value is the event that won the race). If the timeout
+    wins, the other event is cancelled when SimPy provides a cancellation
+    operation for it. An interrupt of this helper performs the same cleanup
+    before propagating the interrupt to its caller.
+
+    Args:
+        timeout (simpy.Timeout): The timeout event to wait for.
+        event (simpy.event): The event that may complete before the timeout.
+
+    Returns:
+        A process whose value is the event that completed first.
+    """
+    try:
+        result = yield AnyOf([timeout, event])
+        result = cast(ConditionValue, result)
+    except SIM.Interrupt as interrupt:
+        _cancel_event(timeout, interrupt.cause)
+        _cancel_event(event, interrupt.cause)
+        return EvtOrTimeout(winner="None", event=None)
+
+    if timeout not in result:
+        return EvtOrTimeout(winner="Event", event=event)
+    else:
+        _cancel_event(event)
+        return EvtOrTimeout(winner="Timeout", event=None)
+
+
+class SpecialEvent(SIM.Event):
+    def act(self) -> None:
+        raise NotImplementedError("Please implement")
+
+
+class ResourceReleaseEvent(SpecialEvent):
+    __slots__ = ["req", "resource"]
+
+    def __init__(self, evt: SIMReq) -> None:
+        if (res := getattr(evt, "resource", None)) is None:
+            raise SimulationError("Event is not a Resource Request.")
+        if not isinstance(res, SIM.Resource):
+            raise SimulationError("Resource is the wrong type for ReleaseEvent")
+        self.req: SIMReq = evt
+        self.resource: SIM.Resource = res
+
+    def act(self) -> None:
+        """Release."""
+        self.resource.release(self.req)
+
+
+class EventHelp:
     """A class for quickly getting event helper methods."""
 
     cancel_event = _cancel_event
     make_random_timeout = make_random_timeout
     make_timeout_until = make_timeout_until
     make_timeout = make_timeout
+    make_timeout_or_event = make_timeout_or_event
     is_complete = is_event_complete
     get_value = get_event_value

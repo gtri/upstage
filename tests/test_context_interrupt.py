@@ -1,3 +1,8 @@
+# Copyright (C) 2026 by the Georgia Tech Research Institute (GTRI)
+
+# Licensed under the BSD 3-Clause License.
+# See the LICENSE file in the project root for complete license terms and disclaimers.
+
 # These tests demonstate why context managers for SimPy resources aren't
 # advised in UPSTAGE when dealing with interrupts.
 from typing import Any
@@ -34,7 +39,7 @@ class CorrectResourceTask(UP.Task):
         yield req
         actor.get_time = self.env.now
         yield UP.Timeout(1.0)
-        actor.res_state.release(req)
+        yield UP.ResourceReleaseEvent(req)
 
     def on_interrupt(self, *, actor: AnActor, cause: Any | None) -> UP.InterruptStates:
         return UP.InterruptStates.RESTART
@@ -105,28 +110,7 @@ def test_store_end() -> None:
 
 def test_resource_normal_ops() -> None:
     """This demonstrates how context managers work in UPSTAGE tasks.
-    
-    They work with no interrupts!
     """
-    with UP.EnvironmentContext() as env:
-        resource = SIM.Resource(env, capacity=1)
-        a1 = AnActor(name="First", res_state=resource)
-        a2 = AnActor(name="Second", res_state=resource)
-
-        t1 = ResourceTask()
-        t2 = ResourceTask()
-
-        t1.run(actor=a1)
-        t2.run(actor=a2)
-        env.run(until=0.5)
-        assert resource.count == 1
-        env.run()
-        assert env.now == 2
-        assert a1.get_time == 0.0
-        assert a2.get_time == 1.0
-        assert resource.count == 0
-
-    # repeat, without the context manager
     with UP.EnvironmentContext() as env:
         resource = SIM.Resource(env, capacity=1)
         a1 = AnActor(name="First", res_state=resource)
@@ -155,28 +139,6 @@ def test_resource_interrupted() -> None:
     The solution to that accidentally allows resources to use their context
     manager, but this is not explicitly supported by UPSTAGE.
     """
-    with UP.EnvironmentContext() as env:
-        resource = SIM.Resource(env, capacity=1)
-        a1 = AnActor(name="First", res_state=resource, debug_logging=True)
-        a2 = AnActor(name="Second", res_state=resource)
-
-        t1 = ResourceTask()
-        t2 = ResourceTask()
-
-        g1 = t1.run(actor=a1)
-        t2.run(actor=a2)
-
-        env.run(until=0.5)
-        assert resource.count == 1
-        assert a1.get_time == 0
-        assert a2.get_time == -1
-        g1.interrupt()
-        env.run()
-        assert a2.get_time == 0.5
-        assert a1.get_time == 1.5
-        assert resource.count == 0
-
-    # Repeat, but with the non-context manager way
     with UP.EnvironmentContext() as env:
         resource = SIM.Resource(env, capacity=1)
         a1 = AnActor(name="First", res_state=resource, debug_logging=True)

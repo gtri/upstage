@@ -33,6 +33,8 @@ arguments.  Formatting is deferred — when the log level is disabled and
         actor.write_to_log("low fuel: %.1f%%", remaining, level=logging.WARNING)
 ```
 
+## Debug Logging vs Logger
+
 Two independent sinks are driven by every ``write_to_log`` call:
 
 * The per-actor in-memory list (``actor.write_to_log()`` /

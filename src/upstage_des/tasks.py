@@ -16,7 +16,12 @@ from simpy.resources.resource import Resource as SIMResource
 
 from upstage_des.actor import ActorHelper
 from upstage_des.base import SimulationError, UpstageBase, process
-from upstage_des.events import _cancel_event, _event_has_resource_request
+from upstage_des.events import (
+    ResourceReleaseEvent,
+    SpecialEvent,
+    _cancel_event,
+    _event_has_resource_request,
+)
 
 if TYPE_CHECKING:
     from upstage_des.actor import Actor
@@ -291,6 +296,16 @@ class Task(UpstageBase, ActorHelper):
                                 break
                             continue
 
+                        if isinstance(next_event, SpecialEvent):
+                            next_event.act()
+                            if isinstance(next_event, ResourceReleaseEvent):
+                                remove = [x for x in held_resources if x[0] is next_event.req]
+                                if not remove:
+                                    raise SimulationError(
+                                        "Releasing a resource that is not held in the task."
+                                    )
+                                held_resources.remove(remove[0])
+                            continue
                         if isinstance(next_event, SimpyEvent):
                             event_to_yield = next_event
                             if reqs := _event_has_resource_request(next_event):
@@ -309,6 +324,8 @@ class Task(UpstageBase, ActorHelper):
                     next_event,
                     held_resources,
                 )
+                # The held resources are cleared by the above
+                held_resources = []
                 if action == InterruptStates.IGNORE:
                     back_from_interrupt = True
                 else:
@@ -324,6 +341,11 @@ class Task(UpstageBase, ActorHelper):
                         held_resources = []
                     else:
                         stop_run = True
+        if held_resources:
+            raise SimulationError(
+                f"Resources are being held by {self}. "
+                "Did you forget to release them with ResourceReleaseEvent?"
+            )
 
 
 class DecisionTask(Task):
