@@ -10,12 +10,17 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from functools import wraps
 from random import Random
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from warnings import warn
 
 from simpy import Environment as SimpyEnv
 from simpy import Event as SimpyEvent
 from simpy import Process
+
+if TYPE_CHECKING:
+    from upstage_des.actor import Actor
+    from upstage_des.resources.monitoring import MonitoringMixin
+
 
 CONTEXT_ERROR_MSG = "Undefined context variable: use EnvironmentContext"
 
@@ -96,9 +101,19 @@ class SimulationError(UpstageError):
         super().__init__(self.message)
 
 
+@dataclass
+class SpecialContexts:
+    """Accessible lists of typed objects for contexts."""
+
+    actors: list["Actor"] = field(default_factory=list)
+    monitored: list["MonitoringMixin"] = field(default_factory=list)
+    data_recorded: list[tuple[float, Any]] = field(default_factory=list)
+
+
 ENV_CONTEXT_VAR: ContextVar[SimpyEnv] = ContextVar("Environment")
 STAGE_CONTEXT_VAR: ContextVar[Stage] = ContextVar("Stage")
 ENTITY_REGISTRY_CONTEXT_VAR: ContextVar[dict[str, list[Any]]] = ContextVar("EntityRegistry")
+SPECIAL_CONTEXT_VAR: ContextVar[SpecialContexts] = ContextVar("SpecialContext")
 
 
 class UpstageBase:
@@ -114,6 +129,7 @@ class UpstageBase:
     def _register_entity(self) -> None:
         try:
             registry = ENTITY_REGISTRY_CONTEXT_VAR.get()
+            actor_reg = SPECIAL_CONTEXT_VAR.get().actors
         except LookupError:
             return
 
@@ -125,6 +141,8 @@ class UpstageBase:
                 registry[class_name] = []
             if self not in registry[class_name]:
                 registry[class_name].append(self)
+            if class_name == "_BaseActor" and self not in actor_reg:
+                actor_reg.append(self)  # type: ignore [arg-type]
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Simple init to check if environment should be set."""
@@ -172,6 +190,35 @@ class UpstageBase:
         except LookupError:
             raise UpstageError("No entity registry found or set.")
         return registry
+
+    def get_monitored(self) -> list["MonitoringMixin"]:
+        """Get monitored stores."""
+        try:
+            registry = SPECIAL_CONTEXT_VAR.get()
+        except LookupError:
+            raise UpstageError("No entity registry found or set.")
+        return registry.monitored
+
+    def get_recorded(self) -> list[tuple[float, Any]]:
+        """Return custom recorded data.
+
+        Returns:
+            list[tuple[float, Any]]: Lists of time and data object
+        """
+        ans: list[tuple[float, Any]] = []
+        try:
+            ans = SPECIAL_CONTEXT_VAR.get().data_recorded
+        except LookupError:
+            raise UpstageError(CONTEXT_ERROR_MSG)
+        return ans
+
+    def get_actors(self) -> list["Actor"]:
+        """Return all actors found in the sim."""
+        try:
+            ans = SPECIAL_CONTEXT_VAR.get().actors
+        except LookupError:
+            raise UpstageError(CONTEXT_ERROR_MSG)
+        return ans
 
 
 class EnvironmentContext:
@@ -232,9 +279,11 @@ class EnvironmentContext:
         self.env_ctx = ENV_CONTEXT_VAR
         self.stage_ctx = STAGE_CONTEXT_VAR
         self.entity_registry_ctx = ENTITY_REGISTRY_CONTEXT_VAR
+        self.special_registry_ctx = SPECIAL_CONTEXT_VAR
         self.env_token: Token[SimpyEnv]
         self.stage_token: Token[Stage]
         self.entity_registry_token: Token[dict[str, list[Any]]]
+        self.special_registry_token: Token[SpecialContexts]
         self._env: SimpyEnv | None = None
         self._initial_time: float = initial_time
         self._random_seed: int | None = random_seed
@@ -269,6 +318,8 @@ class EnvironmentContext:
 
         entity_registry: dict[str, list[Any]] = {}
         self.entity_registry_token = self.entity_registry_ctx.set(entity_registry)
+        special_store = SpecialContexts()
+        self.special_registry_token = self.special_registry_ctx.set(special_store)
 
         return self._env
 
@@ -277,6 +328,7 @@ class EnvironmentContext:
         self.env_ctx.reset(self.env_token)
         self.stage_ctx.reset(self.stage_token)
         self.entity_registry_ctx.reset(self.entity_registry_token)
+        self.special_registry_ctx.reset(self.special_registry_token)
         self._env = None
 
 

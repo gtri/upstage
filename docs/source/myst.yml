@@ -12,9 +12,9 @@ project:
     - file: intro.md
     - file: tutorials.md
       children:
-        - file: tutorials-first-sim.md
         - file: tutorials-bank.md
         - file: tutorials-movies.md
+        - file: tutorials-machine-shop.md
     - file: features.md
       children:
         - file: features-actor.md
@@ -24,6 +24,7 @@ project:
         - file: features-states.md
         - file: features-active-states.md
         - file: features-events.md
+        - file: features-resources.md
         - file: features-tasks.md
         - file: features-task-networks.md
         - file: features-stage.md

@@ -12,6 +12,7 @@ from simpy.resources.container import ContainerGet, ContainerPut
 from simpy.resources.store import StoreGet, StorePut
 
 from upstage_des.api import (
+    Actor,
     EnvironmentContext,
     SimulationError,
 )
@@ -30,6 +31,7 @@ from upstage_des.events import (
     make_timeout_or_event,
 )
 from upstage_des.base import SIMPY_GEN, Stage
+from upstage_des.tasks import TASK_GEN, Task
 
 
 def test_base_event() -> None:
@@ -224,6 +226,40 @@ def test_timeout_or_event_event_wins() -> None:
         outcome = result["value"]
         assert outcome.winner == "Event"
         assert outcome.get_event() is event
+
+
+def test_timeout_or_event_interrupted_in_task_cleans_up() -> None:
+    """Interrupting a task must clean up both sides of its event wait."""
+
+    class WaitingTask(Task):
+        def task(self, *, actor: Actor) -> TASK_GEN:
+            wait_process = make_timeout_or_event(timeout, request)
+            wait_holder["process"] = wait_process
+            yield wait_process
+
+    with EnvironmentContext() as env:
+        resource = SIM.Resource(env, capacity=1)
+        resource.request()  # Keep the test request queued.
+        request = resource.request()
+        timeout = Timeout(10.0)
+        wait_holder: dict[str, SIM.Process] = {}
+        task = WaitingTask()
+        process = task.run(actor=Actor(name="waiting"))
+
+        env.run(until=0.5)
+        assert request in resource.queue
+        wait_process = wait_holder["process"]
+        assert wait_process.is_alive
+
+        process.interrupt("cancel wait")
+        env.run()
+
+        assert not process.is_alive
+        assert not wait_process.is_alive
+        assert wait_process.value == EvtOrTimeout(winner="None", event=None)
+        assert timeout.triggered
+        assert not request.triggered
+        assert request not in resource.queue
 
 
 def test_composite() -> None:

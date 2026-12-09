@@ -25,6 +25,12 @@ from upstage_des.base import (
     get_stage,
     get_stage_variable,
 )
+from upstage_des.data_utils import (
+    DataRecorder,
+    create_table,
+    get_recorded_data,
+    record_data,
+)
 from upstage_des.events import (
     AllOf,
     AnyOf,
@@ -38,6 +44,14 @@ from upstage_des.events import (
     make_timeout,
     make_timeout_or_event,
     make_timeout_until,
+)
+from upstage_des.resources import (
+    SelfMonitoringContainer,
+    SelfMonitoringFilterStore,
+    SelfMonitoringSortedFilterStore,
+    SelfMonitoringStore,
+    SortedFilterStore,
+    SortedFilterStoreGet,
 )
 from upstage_des.states import (
     LinearChangingState,
@@ -103,4 +117,14 @@ __all__ = [
     "get_event_value",
     "EventHelp",
     "ResourceReleaseEvent",
+    "SortedFilterStore",
+    "SortedFilterStoreGet",
+    "record_data",
+    "get_recorded_data",
+    "DataRecorder",
+    "create_table",
+    "SelfMonitoringStore",
+    "SelfMonitoringSortedFilterStore",
+    "SelfMonitoringFilterStore",
+    "SelfMonitoringContainer",
 ]
