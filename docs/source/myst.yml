@@ -26,6 +26,7 @@ project:
         - file: features-events.md
         - file: features-resources.md
         - file: features-data-utils.md
+        - file: features-geography.md
         - file: features-tasks.md
         - file: features-task-networks.md
         - file: features-stage.md

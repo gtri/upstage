@@ -25,8 +25,16 @@ from upstage_des.base import (
     get_stage,
     get_stage_variable,
 )
+from upstage_des.data_types import (
+    CartesianLocation,
+    CartesianLocationData,
+    GeodeticLocation,
+    GeodeticLocationData,
+    Location,
+)
 from upstage_des.data_utils import (
     DataRecorder,
+    create_location_table,
     create_table,
     get_recorded_data,
     record_data,
@@ -123,6 +131,12 @@ __all__ = [
     "get_recorded_data",
     "DataRecorder",
     "create_table",
+    "create_location_table",
+    "Location",
+    "CartesianLocation",
+    "CartesianLocationData",
+    "GeodeticLocation",
+    "GeodeticLocationData",
     "SelfMonitoringStore",
     "SelfMonitoringSortedFilterStore",
     "SelfMonitoringFilterStore",

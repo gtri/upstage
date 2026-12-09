@@ -6,11 +6,12 @@
 """Data gathering utils."""
 
 from .data_recorder import DataRecorder, get_recorded_data, record_data
-from .data_utils import create_table
+from .data_utils import create_location_table, create_table
 
 __all__ = (
     "record_data",
     "get_recorded_data",
     "DataRecorder",
     "create_table",
+    "create_location_table",
 )

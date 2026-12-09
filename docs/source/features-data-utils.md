@@ -1,9 +1,10 @@
 # Data Utilities
 
-UPSTAGE provides two data utilities:
+UPSTAGE provides three data utilities:
 
 * `record_data` stores custom values during a simulation.
 * `create_table` returns recorded actor and resource data as table rows.
+* `create_location_table` returns recorded location data as table rows.
 
 Use these utilities inside an `EnvironmentContext`.
 
@@ -197,6 +198,46 @@ inventory.put({"quantity": 4})
 Resources that are not actor states also appear in the table. Pass a `name` to
 the resource so the table can identify it.
 
+## Create a location table
+
+Use `CartesianLocation` or `GeodeticLocation` as a recording state to record
+actor locations. Call `create_location_table` to collect those values.
+
+```{code-block} python
+import upstage_des.api as UP
+
+
+class Vehicle(UP.Actor):
+    position: UP.CartesianLocation = UP.State(recording=True).create()
+
+
+with UP.EnvironmentContext() as env:
+    vehicle = Vehicle(
+        name="car",
+        position=UP.CartesianLocation(10.0, 20.0, 5.0),
+    )
+    env.run(until=1.0)
+    vehicle.position = UP.CartesianLocation(15.0, 25.0, 5.0)
+
+    rows, columns = UP.create_location_table()
+```
+
+Cartesian location tables use `X`, `Y`, and `Z` columns. Geodetic location
+tables use `Lat`, `Lon`, and `Alt` columns. Both tables also include the entity
+name, entity type, state name, time, and activation status.
+
+The table reports geodetic latitude and longitude in degrees. A location state
+must have `recording=True` to appear in the location table. The activation
+status is `None` for an ordinary location state. Active location states use
+`"active"` and `"inactive"`.
+
+Do not mix Cartesian and geodetic location states in one location table. Use
+separate tables when a simulation contains both coordinate systems.
+
+`create_table` excludes location states by default. Pass `skip_locations=False`
+when you need location values in the general state table. The general state
+table then uses its normal `Value` column.
+
 ## Table row format
 
 Each state row has this format:
@@ -216,3 +257,5 @@ import pandas as pd
 rows, columns = UP.create_table()
 frame = pd.DataFrame(rows, columns=columns)
 ```
+
+The location table has location specific format depending on the location data type.
