@@ -5,12 +5,30 @@
 
 """Functions for finding intersections in geodetics."""
 
-from upstage_des.math_utils import _vector_norm, _vector_subtract
+from math import sqrt
+
 from upstage_des.units import unit_convert
 
 from .geo_types import LAT_LON_ALT, POSITION, POSITIONS, CrossingCondition
 from .spherical import Spherical
 from .wgs84 import WGS84
+
+
+def _vector_subtract(vector_a: POSITION, vector_b: POSITION) -> POSITION:
+    """Return the component-wise difference of two vectors."""
+    return (
+        vector_a[0] - vector_b[0],
+        vector_a[1] - vector_b[1],
+        vector_a[2] - vector_b[2],
+    )
+
+
+def _vector_norm(vector: POSITION) -> float:
+    """Return the Euclidean norm of a vector."""
+    return sqrt(vector[0] ** 2 + vector[1] ** 2 + vector[2] ** 2)
+
+
+EARTH_MODEL = type[Spherical] | type[WGS84]
 
 
 class IntersectionError(Exception):
@@ -23,7 +41,7 @@ def _preprocess(
     start_lla: LAT_LON_ALT,
     finish_lla: LAT_LON_ALT,
     point_lla: LAT_LON_ALT,
-    earth: Spherical | WGS84,
+    earth: EARTH_MODEL,
     dist_between: float,
 ) -> tuple[POSITIONS, POSITIONS, POSITION]:
     """Preprocess points for intersection calculations.
@@ -65,7 +83,7 @@ def find_crossing_points(
     start_lla: LAT_LON_ALT,
     finish_lla: LAT_LON_ALT,
     point_lla: LAT_LON_ALT,
-    earth: Spherical | WGS84,
+    earth: EARTH_MODEL,
     radius: float,
     dist_between: float = 9260.0,
 ) -> list[CrossingCondition]:
@@ -148,7 +166,7 @@ def _split_down(
     end: LAT_LON_ALT,
     sphere_center: LAT_LON_ALT,
     radius: float,
-    earth: Spherical | WGS84,
+    earth: EARTH_MODEL,
     distance_between: float,
     subdivide_levels: list[int] | None = None,
 ) -> CrossingCondition:
@@ -208,7 +226,7 @@ def get_intersection_locations(
     sphere_center: LAT_LON_ALT,
     radius: float,
     radius_units: str,
-    earth: WGS84 | Spherical,
+    earth: EARTH_MODEL,
     dist_between: float | None = None,
     subdivide_levels: list[int] | None = None,
 ) -> list[CrossingCondition]:
@@ -237,6 +255,10 @@ def get_intersection_locations(
                 ["END_INSIDE" or "END_OUT"]
     """
     dist_between = 9260.0 if dist_between is None else dist_between
+    if dist_between <= 0:
+        raise ValueError("dist_between must be greater than zero")
+    if radius < 0:
+        raise ValueError("radius must not be negative")
     radius = unit_convert(radius, radius_units, "m")
     subdivide_levels = [10, 20] if subdivide_levels is None else subdivide_levels
     rough_split_data = find_crossing_points(

@@ -7,11 +7,24 @@
 
 from dataclasses import FrozenInstanceError
 from math import degrees, radians, sqrt
-from typing import Any
+from typing import Any, cast
 
-from upstage_des.base import UpstageBase
-from upstage_des.math_utils import _vector_norm, _vector_subtract
+from upstage_des.base import UpstageBase, get_stage_variable
+from upstage_des.geography.geo_types import EarthProtocol
 from upstage_des.units import unit_convert
+
+
+def _vector_subtract(
+    vector_a: tuple[float, float, float], vector_b: tuple[float, float, float]
+) -> tuple[float, float, float]:
+    """Subtract two three-dimensional vectors."""
+    return (vector_a[0] - vector_b[0], vector_a[1] - vector_b[1], vector_a[2] - vector_b[2])
+
+
+def _vector_norm(vector: tuple[float, float, float]) -> float:
+    """Return the Euclidean norm of a three-dimensional vector."""
+    return sqrt(vector[0] ** 2 + vector[1] ** 2 + vector[2] ** 2)
+
 
 __all__ = (
     "CartesianLocation",
@@ -24,6 +37,12 @@ __all__ = (
 
 class Location(UpstageBase):
     """An abstract class for representing a location in a space."""
+
+    def __init__(self) -> None:
+        """Initialize a location without registering it as a simulation entity."""
+        # Locations use UpstageBase's context properties, but are values owned by
+        # actors rather than independent simulation entities.
+        pass
 
     def copy(self) -> "Location":
         """Copy the location."""
@@ -139,11 +158,11 @@ class CartesianLocation(Location):
             z (float, optional): Z location. Defaults to 0.0.
             use_altitude_units (bool, optional): Use the sim's altitude units. Defaults to False.
         """
-        super().__init__()
         self.x = x
         self.y = y
         self.z = z
         self.use_altitude_units = use_altitude_units
+        super().__init__()
         self._no_override = ["x", "y", "z", "use_altitude_units"]
 
     @property
@@ -320,11 +339,11 @@ class GeodeticLocation(Location):
         Returns:
             GeodeticLocation
         """
-        super().__init__()
         self.lat = lat
         self.lon = lon
         self.alt = alt
         self.in_radians = in_radians
+        super().__init__()
         self._no_override = ["lat", "lon", "alt", "in_radians"]
 
     @property
@@ -441,11 +460,12 @@ class GeodeticLocation(Location):
             raise TypeError(f"Cannot subtract a {other.__class__.__name__} from a GeodeticLocation")
         lat, lon, alt = self.to_degrees()._to_tuple()
         alt = unit_convert(alt, self.stage.altitude_units, "m")
-        ecef_self = self.stage.stage_model.lla2ecef([(lat, lon, alt)])[0]
+        earth = cast(EarthProtocol, get_stage_variable("stage_model"))
+        ecef_self = earth.lla2ecef([(lat, lon, alt)])[0]
 
         lat, lon, alt = other.to_degrees()._to_tuple()
         alt = unit_convert(alt, self.stage.altitude_units, "m")
-        ecef_other = self.stage.stage_model.lla2ecef([(lat, lon, alt)])[0]
+        ecef_other = earth.lla2ecef([(lat, lon, alt)])[0]
 
         dist_meters = float(_vector_norm(_vector_subtract(ecef_other, ecef_self)))
         dist_units = unit_convert(dist_meters, "m", self.stage.distance_units)
@@ -482,7 +502,8 @@ class GeodeticLocation(Location):
         # distances presume positions are in degrees
         dlat, dlon = self.to_degrees()._key()[:2]
         olat, olon = other.to_degrees()._key()[:2]
-        dist = self.stage.stage_model.distance(
+        earth = cast(EarthProtocol, get_stage_variable("stage_model"))
+        dist = earth.distance(
             (dlat, dlon),
             (olat, olon),
             units=self.stage.distance_units,
@@ -543,7 +564,7 @@ class CartesianLocationData:
         self.x = x
         self.y = y
         self.z = z
-        self.use_altitude_unts = use_altitude_units
+        self.use_altitude_units = use_altitude_units
 
     def make_location(self) -> CartesianLocation:
         """Create a location from the data.
@@ -554,7 +575,7 @@ class CartesianLocationData:
             CartesianLocation: The location object.
         """
         return CartesianLocation(
-            x=self.x, y=self.y, z=self.z, use_altitude_units=self.use_altitude_unts
+            x=self.x, y=self.y, z=self.z, use_altitude_units=self.use_altitude_units
         )
 
     def __eq__(self, value: Any) -> bool:
@@ -565,6 +586,8 @@ class CartesianLocationData:
             )
         check = ["x", "y", "z"]
         return all(getattr(self, c) == getattr(value, c) for c in check)
+
+    __hash__: None = None  # type: ignore[assignment]
 
 
 class GeodeticLocationData:
@@ -630,3 +653,5 @@ class GeodeticLocationData:
                 other = list(map(degrees, other))
         angles = [self.lat, self.lon] == other
         return angles and self.alt == value.alt
+
+    __hash__: None = None  # type: ignore[assignment]

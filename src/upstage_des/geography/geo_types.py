@@ -31,8 +31,16 @@ def _convert_geo(point: LAT_LON | GEO_POINT) -> LAT_LON:
         LAT_LON: Position as correct type.
     """
     if isinstance(point, tuple):
+        if len(point) != 2:
+            raise ValueError("geographic points must contain latitude and longitude")
         return point
-    return point.latlon()
+    try:
+        converted = point.latlon()
+    except AttributeError as exc:
+        raise TypeError("point must be a (latitude, longitude) tuple or provide latlon()") from exc
+    if len(converted) != 2:
+        raise ValueError("latlon() must return latitude and longitude")
+    return converted
 
 
 class EarthProtocol(Protocol):

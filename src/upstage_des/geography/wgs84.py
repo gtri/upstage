@@ -90,7 +90,7 @@ class WGS84(WGS84Conversions):
         """
         loc1 = _convert_geo(loc1)
         loc2 = _convert_geo(loc2)
-        if loc1[0] == loc2[0] and loc1[1] == loc2[1]:
+        if abs(loc1[0] - loc2[0]) <= 1e-8 and abs(loc1[1] - loc2[1]) <= 1e-8:
             return 0.0, 0.0
         # reduced latitudes
         u1 = atan((1 - WGS84_F) * tan(radians(loc1[0])))
@@ -265,6 +265,8 @@ class WGS84(WGS84Conversions):
         Returns:
            list[LAT_LON]: Lattiude and Longitude (degrees)
         """
+        if not isinstance(num_segments, int) or isinstance(num_segments, bool) or num_segments < 2:
+            raise ValueError("num_segments must be an integer greater than or equal to 2")
         start = _convert_geo(start)
         end = _convert_geo(end)
         if num_segments < 2:
@@ -314,6 +316,8 @@ class WGS84(WGS84Conversions):
         Returns:
             list[LAT_LON]: Latitude and Longitude (degrees) of the circle
         """
+        if not isinstance(num_points, int) or isinstance(num_points, bool) or num_points < 1:
+            raise ValueError("num_points must be a positive integer")
         center = _convert_geo(center)
         lats = []
         lons = []
@@ -352,6 +356,8 @@ class WGS84(WGS84Conversions):
         Returns:
             POSITIONS: ECEF coordinates
         """
+        if not isinstance(segments, int) or isinstance(segments, bool) or segments < 2:
+            raise ValueError("segments must be an integer greater than or equal to 2")
         start = _convert_geo(start)
         finish = _convert_geo(finish)
         lats, lons = cls.geo_linspace(start, finish, num_segments=segments)

@@ -1,9 +1,14 @@
+# Copyright (C) 2026 by the Georgia Tech Research Institute (GTRI)
+
+# Licensed under the BSD 3-Clause License.
+# See the LICENSE file in the project root for complete license terms and disclaimers.
+
 """Class for custom recording of things."""
 
 from copy import deepcopy
 from typing import Any
 
-from upstage_des.base import SPECIAL_ENTITY_CONTEXT_VAR, UpstageBase
+from upstage_des.base import SPECIAL_CONTEXT_VAR, UpstageBase
 
 
 class DataRecorder(UpstageBase):
@@ -25,7 +30,7 @@ class DataRecorder(UpstageBase):
             copy (bool, optional): Whether to attempt a deepcopy.
                 Defaults to False.
         """
-        ans = SPECIAL_ENTITY_CONTEXT_VAR.get().data_recorded
+        ans = SPECIAL_CONTEXT_VAR.get().data_recorded
         inp = data if not copy else deepcopy(data)
         ans.append((self.env.now, inp))
 

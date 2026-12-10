@@ -21,7 +21,8 @@ sR_p = spherical_radius
 se_2 = (sR_e**2 - sR_p**2) / sR_e**2
 sep_2 = (sR_e**2 - sR_p**2) / sR_p**2
 se = sqrt(se_2)
-sep = sqrt(se)
+# second eccentricity (not the square root of the first eccentricity)
+sep = sqrt(sep_2)
 
 wR_e = WGS84_A
 wR_p = WGS84_B
@@ -30,7 +31,7 @@ we_2 = WGS84_F * (2 - WGS84_F)
 # second eccentricity squared
 wep_2 = we_2 / (1 - WGS84_F) ** 2
 we = sqrt(we_2)
-wep = sqrt(we)
+wep = sqrt(wep_2)
 wF = WGS84_F
 
 

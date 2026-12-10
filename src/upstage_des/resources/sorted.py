@@ -1,4 +1,4 @@
-# Copyright (C) 2025 by the Georgia Tech Research Institute (GTRI)
+# Copyright (C) 2026 by the Georgia Tech Research Institute (GTRI)
 
 # Licensed under the BSD 3-Clause License.
 # See the LICENSE file in the project root for complete license terms and disclaimers.
@@ -7,15 +7,13 @@
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from simpy import Store
+from simpy import FilterStore, Store
 from simpy.resources.base import BoundClass, Get
 
-from ..events import Get as UPGet
-
-__all__ = ("SortedFilterStore", "SortedFilterGet")
+__all__ = ("SortedFilterStore", "SortedFilterStoreGet")
 
 
-class _SortedFilterStoreGet(Get):
+class SortedFilterStoreGet(Get):
     """A getter for a custom store to retrieve items using filters and priorities.
 
     Request to get an *item* from the *store* matching the *filter* and
@@ -42,11 +40,12 @@ class _SortedFilterStoreGet(Get):
 
     def __init__(
         self,
-        resource: "SortedFilterStore",
+        resource: "SortedFilterStore" | FilterStore,
         filter: Callable[[Any], bool] = lambda item: True,
         sorter: Callable[[Any], tuple[Any, ...]] | None = None,
         reverse: bool = False,
     ):
+        """Create a get for a sorted filter store."""
         self.filter = filter
         self.sorter = sorter
         self.reverse = reverse
@@ -73,14 +72,14 @@ class SortedFilterStore(Store):
     # which *sorter* returns the minimum value out of the store.
     if TYPE_CHECKING:
 
-        def get(self) -> _SortedFilterStoreGet:  # type: ignore[override]
+        def get(self) -> SortedFilterStoreGet:  # type: ignore[override]
             """Request to get an *item* out of the store."""
-            return _SortedFilterStoreGet(self)
+            return SortedFilterStoreGet(self)
 
     else:
-        get = BoundClass(_SortedFilterStoreGet)
+        get = BoundClass(SortedFilterStoreGet)
 
-    def _do_get(self, event: _SortedFilterStoreGet) -> bool:  # type: ignore[override]
+    def _do_get(self, event: SortedFilterStoreGet) -> bool:  # type: ignore[override]
         min_item: Any = None
         # min_val is a tuple, in case the sorter returns an iterable
         min_val: tuple[Any, ...] | None = None
@@ -98,36 +97,3 @@ class SortedFilterStore(Store):
             self.items.remove(min_item)
             event.succeed(min_item)
         return True
-
-
-class SortedFilterGet(UPGet):
-    """A Get for a SortedFilterStore."""
-
-    def __init__(
-        self,
-        get_location: SortedFilterStore,
-        filter: Callable[[Any], bool] = lambda item: True,
-        sorter: Callable[[Any], tuple[Any, ...]] | None = None,
-        reverse: bool = False,
-        rehearsal_time_to_complete: float = 0.0,
-    ) -> None:
-        """Create a Get request on a SortedFilterStore.
-
-        The filter function returns a boolean (True/False for in/out of consideration).
-
-        The sorter function must return something sortable (number, tuple, e.g.)
-
-        Args:
-            get_location (SIM.Store | SIM.Container): The place for the Get request
-            filter (Callable[[Any], bool]): The function that filters items in the store.
-            sorter (Callable[[Any], Any]): The function that returns values to sort an item on.
-            reverse (bool, optional): Whether to reverse the sort to be ascending.
-            rehearsal_time_to_complete (float, optional): _description_. Defaults to 0.0.
-        """
-        super().__init__(
-            get_location=get_location,
-            rehearsal_time_to_complete=rehearsal_time_to_complete,
-            filter=filter,
-            sorter=sorter,
-            reverse=reverse,
-        )

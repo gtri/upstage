@@ -6,11 +6,15 @@
 
 from math import acos, asin, atan, atan2, cos, degrees, radians, sin, sqrt
 
-from upstage_des.math_utils import _vector_dot
 from upstage_des.units import unit_convert
 
 from .conversions import SphericalConversions, spherical_radius
 from .geo_types import GEO_POINT, LAT_LON, POSITION, POSITIONS, _convert_geo
+
+
+def _vector_dot(vector_a: POSITION, vector_b: POSITION) -> float:
+    """Return the dot product of two three-dimensional vectors."""
+    return sum(a * b for a, b in zip(vector_a, vector_b))
 
 
 class Spherical(SphericalConversions):
@@ -105,6 +109,8 @@ class Spherical(SphericalConversions):
         Returns:
             LAT_LON: Point between origin and destination (degrees)
         """
+        if not 0.0 <= f <= 1.0:
+            raise ValueError("f must be between 0 and 1")
         origin = _convert_geo(origin)
         destination = _convert_geo(destination)
         positions = [origin[1], origin[0], destination[1], destination[0]]
@@ -197,13 +203,21 @@ class Spherical(SphericalConversions):
         """
         start = _convert_geo(start)
         end = _convert_geo(end)
-        if num_segments < 2:
+        if not isinstance(num_segments, int) or isinstance(num_segments, bool) or num_segments < 2:
             raise ValueError("Not enough segments for interpolation")
         # We keep the earth radius to be 1 since we're interpolating along radians only
         v1 = cls._ll2cart(start[0], start[1])
         v2 = cls._ll2cart(end[0], end[1])
         # solve for the parameter value that equals the end point
-        d = _vector_dot(v1, v2)
+        d = max(-1.0, min(1.0, _vector_dot(v1, v2)))
+        if d > 1.0 - 1e-14:
+            # The general great-circle basis is singular for coincident points.
+            lats = [start[0]] * (num_segments + 1)
+            lons = [start[1]] * (num_segments + 1)
+            points = [v1] * (num_segments + 1)
+            return lats, lons, points
+        if d < -1.0 + 1e-14:
+            raise ValueError("Great-circle interpolation is undefined for antipodal points")
         common = sqrt(-1 / ((d - 1) * (d + 1)))
         alpha, beta = -d * common, common
         a, _, _ = v1
@@ -259,6 +273,8 @@ class Spherical(SphericalConversions):
             list[LAT_LON]: Latitude and Longitude (degrees) of the circle
         """
         center = _convert_geo(center)
+        if not isinstance(num_points, int) or isinstance(num_points, bool) or num_points < 1:
+            raise ValueError("num_points must be a positive integer")
         lats: list[float] = []
         lons: list[float] = []
         for fraction in range(0, num_points + 1):
@@ -301,6 +317,8 @@ class Spherical(SphericalConversions):
         lon1, lat1, lon2, lat2 = map(radians, positions)
         a = sin(0.5 * (lat2 - lat1)) ** 2 + cos(lat1) * cos(lat2) * sin(0.5 * (lon2 - lon1)) ** 2
 
+        # Floating-point roundoff can put haversine a just outside [0, 1].
+        a = max(0.0, min(1.0, a))
         dist_m = spherical_radius * 2 * atan2(sqrt(a), sqrt(1.0 - a))
         return unit_convert(dist_m, "m", units)
 
@@ -448,9 +466,13 @@ class Spherical(SphericalConversions):
         Returns:
             POSITIONS: ECEF coordinates
         """
+        if not isinstance(segments, int) or isinstance(segments, bool) or segments < 2:
+            raise ValueError("segments must be an integer greater than or equal to 2")
         start = _convert_geo(start)
         finish = _convert_geo(finish)
-        lats, lons = cls.geo_linspace(start, finish, num_segments=segments)
+        latlon = cls.geo_linspace(start, finish, num_segments=segments)
+        lats = [lat for lat, _ in latlon]
+        lons = [lon for _, lon in latlon]
         delta_alt = finish_alt - start_alt
         alts = [start_alt + delta_alt * i / segments for i in range(segments + 1)]
         lla = [(lat, lon, alt) for lat, lon, alt in zip(lats, lons, alts)]

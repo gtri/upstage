@@ -1,21 +1,19 @@
+# Copyright (C) 2026 by the Georgia Tech Research Institute (GTRI)
+
+# Licensed under the BSD 3-Clause License.
+# See the LICENSE file in the project root for complete license terms and disclaimers.
+
 """Utilities for gathering all recorded simulation data."""
 
-from dataclasses import asdict, fields, is_dataclass
+from collections.abc import Iterable
+from dataclasses import asdict, is_dataclass
 from typing import Any, cast
 
 from upstage_des.actor import Actor
 from upstage_des.base import UpstageBase
 from upstage_des.data_types import CartesianLocation, GeodeticLocation
-from upstage_des.states import (
-    ActiveState,
-    ActiveStatus,
-    CartesianLocationChangingState,
-    GeodeticLocationChangingState,
-    _DictionaryProxy,
-)
+from upstage_des.states import _ActiveState
 
-ACTUAL_LOCATION = GeodeticLocation | CartesianLocation
-LOCATION_TYPES = ACTUAL_LOCATION | GeodeticLocationChangingState | CartesianLocationChangingState
 STATIC_STATE = "Last Seen"
 
 STATE_DATA_ROW = tuple[str, str, str, float, Any, str | None]
@@ -29,7 +27,7 @@ def _state_history_to_table(
     actor_kind: str,
     state_name: str,
     is_active: bool,
-    hist: list[tuple[float, Any]],
+    hist: Iterable[tuple[float, Any] | tuple[float, Any, Any]],
 ) -> list[STATE_DATA_ROW]:
     """Create a state history table from an actor.
 
@@ -47,8 +45,8 @@ def _state_history_to_table(
     """
     data: list[STATE_DATA_ROW] = []
     active_value = "inactive" if is_active else None
-    for time, value in hist:
-        if isinstance(value, ActiveStatus):
+    for time, value, *_ in hist:
+        if isinstance(value, _ActiveState):
             row = data.pop(-1)
             rows = [tuple(list(row[:-1]) + [value.name])]
             active_value = "active" if value.name == "activating" else "inactive"
@@ -66,14 +64,6 @@ def _state_history_to_table(
             rows = [(actor_name, actor_kind, state_name, time, value, active_value)]
         data.extend(rows)
     return data
-
-
-def _key_list(obj: Any) -> list[str]:
-    if isinstance(obj, dict):
-        return [str(x) for x in obj.keys()]
-    if is_dataclass(obj):
-        return [f.name for f in fields(obj)]
-    raise ValueError(f"Unexpected data type for state history: {obj}")
 
 
 def _actor_state_data(
@@ -98,86 +88,80 @@ def _actor_state_data(
     resources: list[Any] = []
     name, kind = actor.name, actor.__class__.__name__
 
-    for state_name, state in actor._state_defs.items():
-        if skip_locations and isinstance(state, LOCATION_TYPES):
+    for state_name, state in actor.__model_fields__.items():
+        _value = getattr(actor, state_name)
+        if skip_locations and isinstance(_value, (CartesianLocation, GeodeticLocation)):
             continue
-        _value = actor.__dict__[state_name]
-        is_active = isinstance(state, ActiveState)
-        is_prefilled = any(key.startswith(f"{state_name}.") for key in actor._state_histories)
+        is_active = isinstance(state, _ActiveState)
         if state_name in actor._state_histories:
             data.extend(
                 _state_history_to_table(
                     name, kind, state_name, is_active, actor._state_histories[state_name]
                 )
             )
-        elif is_prefilled:
-            for key in _key_list(_value):
-                sname = f"{state_name}.{key}"
-                assert sname in actor._state_histories
-                data.extend(
-                    _state_history_to_table(
-                        name, kind, sname, is_active, actor._state_histories[sname]
-                    )
-                )
         elif hasattr(_value, "_quantities"):
             resources.append(_value)
             data.extend(_state_history_to_table(name, kind, state_name, False, _value._quantities))
         elif save_static:
             the_value = getattr(actor, state_name)
-            if isinstance(the_value, _DictionaryProxy):
-                data.extend(
-                    [
-                        (name, kind, f"{state_name}.{k}", 0.0, v, STATIC_STATE)
-                        for k, v in _value.items()
-                    ]
-                )
-            else:
-                data.append((name, kind, state_name, 0.0, the_value, STATIC_STATE))
+            data.append((name, kind, state_name, 0.0, the_value, STATIC_STATE))
 
     return data, resources
 
 
 def _actor_location_data(actor: Actor) -> tuple[list[LOCATION_DATA_ROW], list[str]]:
-    """Get actor location data, if it exists.
-
-    The actor needs to have recording Location states:
-        * CartesianLocation(ChangingState)
-        * GeodeticLocation(ChangingState)
-
-    Args:
-        actor (Actor): The actor.
-
-    Returns:
-        list[LOCATION_DATA_ROW]: Time and XYZ/LLA data.
-        list[str]: name of XYZ/LLA
-    """
+    """Return recorded Cartesian or geodetic location values for an actor."""
     data: list[LOCATION_DATA_ROW] = []
-    is_xyz = True
-    name, kind = actor.name, actor.__class__.__name__
-    for state_name, state_data in actor._state_histories.items():
-        _state = actor._state_defs.get(state_name, None)
-        if not isinstance(_state, LOCATION_TYPES):
-            continue
-        value: ACTUAL_LOCATION | ActiveStatus
-        is_active = isinstance(_state, ActiveState)
-        active_value = "inactive" if is_active else None
-        for time, value in state_data:
-            if isinstance(value, ActiveStatus):
-                _row = data.pop(-1)
-                row = tuple(list(_row[:-1]) + [value.name])
-                active_value = "active" if value.name == "activating" else "inactive"
-            elif isinstance(value, GeodeticLocation):
-                row = (name, kind, state_name, time, value.lat, value.lon, value.alt, active_value)
-                is_xyz = False
+    coordinate_kinds: set[str] = set()
+    for state_name, history in actor._state_histories.items():
+        active_value: str | None = (
+            "inactive" if isinstance(actor.__model_fields__.get(state_name), _ActiveState) else None
+        )
+        for entry in history:
+            time, value, *extra = entry
+            if isinstance(value, str) and value.upper() in {"ACTIVATING", "DEACTIVATING"}:
+                active_value = "active" if value.upper() == "ACTIVATING" else "inactive"
+                continue
+            if extra and isinstance(extra[0], str):
+                marker = extra[0].upper()
+                if marker in {"ACTIVATING", "DEACTIVATING"}:
+                    active_value = "active" if marker == "ACTIVATING" else "inactive"
+            if isinstance(value, GeodeticLocation):
+                coordinate_kinds.add("geodetic")
+                row = (
+                    actor.name,
+                    actor.__class__.__name__,
+                    state_name,
+                    time,
+                    value.to_degrees().lat,
+                    value.to_degrees().lon,
+                    value.alt,
+                    active_value,
+                )
             elif isinstance(value, CartesianLocation):
-                row = (name, kind, state_name, time, value.x, value.y, value.z, active_value)
+                coordinate_kinds.add("cartesian")
+                row = (
+                    actor.name,
+                    actor.__class__.__name__,
+                    state_name,
+                    time,
+                    value.x,
+                    value.y,
+                    value.z,
+                    active_value,
+                )
+            else:
+                continue
             data.append(cast(LOCATION_DATA_ROW, row))
-    cols = ["X", "Y", "Z"] if is_xyz else ["Lat", "Lon", "Alt"]
-    return data, cols
+
+    if len(coordinate_kinds) > 1:
+        raise ValueError("Location table cannot contain both Cartesian and geodetic locations")
+    columns = ["Lat", "Lon", "Alt"] if "geodetic" in coordinate_kinds else ["X", "Y", "Z"]
+    return data, columns
 
 
 def create_table(
-    skip_locations: bool = True, save_static: bool = False
+    save_static: bool = False, *, skip_locations: bool = True
 ) -> tuple[list[STATE_DATA_ROW], list[str]]:
     """Create a data table of everything UPSTAGE has recorded.
 
@@ -234,28 +218,24 @@ def create_table(
 
 
 def create_location_table() -> tuple[list[LOCATION_DATA_ROW], list[str]]:
-    """Create a data table of every location UPSTAGE has recorded.
+    """Create a table containing all recorded actor locations.
 
-    Assumes that all location types are the same.
-
-    This uses the current environment context.
-
-    Usage:
-
-    >>> import pandas as pd
-    >>> with UP.EnvironmentContext() as env:
-    >>>     ...
-    >>>     env.run()
-    >>>     table, cols = create_location_table()
-    >>>     df = pd.DataFrame(table, cols)
-
-    Returns:
-        list[LOCATION_DATA_ROW]: Data table
-        list[str]]: Column names.
+    The coordinate columns are ``X, Y, Z`` for Cartesian locations or
+    ``Lat, Lon, Alt`` for geodetic locations.  A table cannot combine both
+    coordinate systems.
     """
-    _base = UpstageBase()
+    base = UpstageBase()
     data: list[LOCATION_DATA_ROW] = []
-    for actor in _base.get_actors():
-        _data, cols = _actor_location_data(actor)
-        data.extend(_data)
-    return data, COLUMN_NAMES + cols + [ACTIVATION_STATUS_COL]
+    coordinate_columns: list[str] | None = None
+    for actor in base.get_actors():
+        actor_data, actor_columns = _actor_location_data(actor)
+        if actor_data:
+            if coordinate_columns is None:
+                coordinate_columns = actor_columns
+            elif coordinate_columns != actor_columns:
+                raise ValueError(
+                    "Location table cannot contain both Cartesian and geodetic locations"
+                )
+            data.extend(actor_data)
+    columns = coordinate_columns or ["X", "Y", "Z"]
+    return data, COLUMN_NAMES + columns + [ACTIVATION_STATUS_COL]
