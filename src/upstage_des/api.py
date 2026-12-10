@@ -53,9 +53,9 @@ from upstage_des.events import (
     make_timeout_or_event,
     make_timeout_until,
 )
+from upstage_des.motion.crossing import CartesianDetectionModel, GeodeticDetectionModel
 from upstage_des.motion.motion import (
     DetectionModel,
-    EarthDetectionModel,
     MotionManager,
     SensorProtocol,
 )
@@ -153,6 +153,7 @@ __all__ = [
     "SelfMonitoringContainer",
     "DetectionModel",
     "SensorProtocol",
-    "EarthDetectionModel",
+    "CartesianDetectionModel",
+    "GeodeticDetectionModel",
     "MotionManager",
 ]

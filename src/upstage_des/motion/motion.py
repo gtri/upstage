@@ -11,19 +11,21 @@ from typing import Any, Protocol, cast, runtime_checkable
 import simpy as SIM
 
 from upstage_des.base import get_env, get_stage, get_stage_variable
+from upstage_des.geography import EarthProtocol
+from upstage_des.motion.crossing import CartesianDetectionModel, GeodeticDetectionModel
 from upstage_des.states import Trajectory
 
 
 class DetectionModel(Protocol):
     """Calculate entry and exit times for a trajectory and static target."""
 
-    def crossing_times(
+    def trajectory_crossing_times(
         self,
         trajectory: Trajectory[Any],
         target: Any,
         radius: float,
         *,
-        stage: Any,
+        units: str,
     ) -> tuple[float, float | None]:
         """Return absolute entry and optional exit times."""
 
@@ -40,30 +42,6 @@ class SensorProtocol(Protocol):
             exit_time: The predicted absolute simulation time when the actor
                 will leave range, or ``None`` if it is not expected to leave.
         """
-
-
-class EarthDetectionModel:
-    """Delegate crossing calculations to the configured stage Earth model."""
-
-    def crossing_times(
-        self,
-        trajectory: Trajectory[Any],
-        target: Any,
-        radius: float,
-        *,
-        stage: Any,
-    ) -> tuple[float, float | None]:
-        """Return crossing times from the configured Earth model."""
-        earth = get_stage_variable("stage_model")
-        method = getattr(earth, "trajectory_crossing_times", None)
-        if method is None:
-            raise NotImplementedError(
-                "The stage Earth model must implement trajectory_crossing_times()."
-            )
-        return cast(
-            tuple[float, float | None],
-            method(trajectory, target, radius, units=stage.distance_units),
-        )
 
 
 @dataclass
@@ -93,15 +71,26 @@ class MotionManager:
     must implement ``on_detection(moving_actor, exit_time)``.
     """
 
-    def __init__(self, *, model: DetectionModel | None = None) -> None:
-        """Create a manager using the stage Earth detection model by default."""
+    def __init__(self, *, model: DetectionModel) -> None:
+        """Create a manager using the explicitly supplied detection model."""
         self.env = get_env()
         self.stage = get_stage()
-        self.model = model or EarthDetectionModel()
+        self.model = model
         self._subscriptions: dict[Any, list[_Subscription]] = {}
         self._sensors: list[_Sensor] = []
         self._moving_actors: set[Any] = set()
         self.stage.managers["motion_manager"] = self
+
+    @classmethod
+    def from_cartesian(cls) -> "MotionManager":
+        """Create a manager configured for Cartesian trajectories."""
+        return cls(model=CartesianDetectionModel())
+
+    @classmethod
+    def from_geodetic(cls) -> "MotionManager":
+        """Create a manager using the stage's configured Earth model."""
+        earth = cast(EarthProtocol, get_stage_variable("stage_model"))
+        return cls(model=GeodeticDetectionModel(earth))
 
     def _cancel(self, subscription: _Subscription) -> None:
         subscription.generation += 1
@@ -130,8 +119,11 @@ class MotionManager:
         trajectory = moving_actor.get_trajectory()
         if trajectory is None:
             return
-        entry, exit_time = subscription.model.crossing_times(
-            trajectory, subscription.target, subscription.radius, stage=self.stage
+        entry, exit_time = subscription.model.trajectory_crossing_times(
+            trajectory,
+            subscription.target,
+            subscription.radius,
+            units=self.stage.distance_units,
         )
         generation = subscription.generation
         subscription.process = self.env.process(
@@ -215,4 +207,4 @@ class MotionManager:
             self._schedule(moving_actor, subscription)
 
 
-__all__ = ("DetectionModel", "SensorProtocol", "EarthDetectionModel", "MotionManager")
+__all__ = ("DetectionModel", "SensorProtocol", "MotionManager")

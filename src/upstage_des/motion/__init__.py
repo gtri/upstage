@@ -5,11 +5,17 @@
 
 """Motion management and interactions."""
 
+from upstage_des.motion.crossing import CartesianDetectionModel, GeodeticDetectionModel
 from upstage_des.motion.motion import (
     DetectionModel,
-    EarthDetectionModel,
     MotionManager,
     SensorProtocol,
 )
 
-__all__ = ("DetectionModel", "SensorProtocol", "EarthDetectionModel", "MotionManager")
+__all__ = (
+    "DetectionModel",
+    "SensorProtocol",
+    "CartesianDetectionModel",
+    "GeodeticDetectionModel",
+    "MotionManager",
+)
