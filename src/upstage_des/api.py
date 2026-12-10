@@ -62,6 +62,8 @@ from upstage_des.resources import (
     SortedFilterStoreGet,
 )
 from upstage_des.states import (
+    CartesianLocationChangingState,
+    GeodeticLocationChangingState,
     LinearChangingState,
     ResourceState,
     State,
@@ -108,6 +110,8 @@ __all__ = [
     "AllOf",
     "Event",
     "LinearChangingState",
+    "CartesianLocationChangingState",
+    "GeodeticLocationChangingState",
     "State",
     "DecisionTask",
     "InterruptStates",

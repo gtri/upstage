@@ -6,13 +6,21 @@
 """Test the active state"""
 
 from collections import deque
-from typing import Annotated
+from math import sqrt
 
 import pytest
+
 from upstage_des.actor import Actor
-from upstage_des.states import LinearChangingState
 from upstage_des.base import EnvironmentContext, SimulationError
+from upstage_des.data_types import CartesianLocation, GeodeticLocation
+from upstage_des.geography import Spherical
+from upstage_des.states import (
+    CartesianLocationChangingState,
+    GeodeticLocationChangingState,
+    LinearChangingState,
+)
 from upstage_des.tasks import Task
+
 
 def test_linear_state() -> None:
     class MyActor(Actor):
@@ -67,17 +75,18 @@ def test_linear_predict() -> None:
         )
         field = act.__model_fields__["level"]
         assert isinstance(field, LinearChangingState)
-        assert field.predict_value_time(act, 6.4) is None
+        with pytest.raises(SimulationError, match="State 'level'"):
+            field.predict_value_time(act, 6.4)
         env.run(0.5)
         act.activate_linear_state("level", rate=3.2, task=T)
         assert field.predict_value_time(act, 6.4) == 2.5
         env.run(1.5)
         assert field.predict_value_time(act, 6.4) == 2.5
         env.run(3.5)
-        assert field.predict_value_time(act, 6.4) is None
+        assert field.predict_value_time(act, 6.4) == 2.5
         act.deactivate_linear_state("level", task=T)
         act.activate_linear_state("level", rate=-3.0, task=T)
-        assert field.predict_value_time(act, 6.4) is not None
+        field.predict_value_time(act, 6.4)
 
 
 def test_linear_errors() -> None:
@@ -85,7 +94,7 @@ def test_linear_errors() -> None:
         rate_state: float
         level: float = LinearChangingState(recording=True).create()
 
-    with EnvironmentContext() as env:
+    with EnvironmentContext():
         T = Task()
 
         act = MyActor(
@@ -184,7 +193,7 @@ def test_linear_predict_past_value() -> None:
         env.run(2.0)
         field = act.__model_fields__["level"]
         assert isinstance(field, LinearChangingState)
-        assert field.predict_value_time(act, 5.0) is None
+        assert field.predict_value_time(act, 5.0) == -1.0
 
 
 def test_linear_state_history_deactivate() -> None:
@@ -255,6 +264,105 @@ def test_make_event_for_state_goal() -> None:
         assert goal_time == 8.0
         env.run(goal_time)
         assert act.level == 50.0
+
+
+def test_cartesian_location_state_interpolates_and_predicts() -> None:
+    class Mover(Actor):
+        position: CartesianLocation = CartesianLocationChangingState(recording=True).create()
+
+    with EnvironmentContext() as env:
+        task = Task()
+        actor = Mover(name="mover", position=CartesianLocation(0.0, 0.0, 0.0))
+        destination = CartesianLocation(3.0, 4.0, 5.0)
+        actor.activate_state("position", task=task, speed=5.0, waypoints=[destination])
+        field = actor.__model_fields__["position"]
+        assert isinstance(field, CartesianLocationChangingState)
+        assert field.predict_value_time(actor, destination) == pytest.approx(sqrt(50) / 5.0)
+        assert actor.position == CartesianLocation(0.0, 0.0, 0.0)
+        env.run(until=sqrt(50) / 10.0)
+        assert actor.position.x == pytest.approx(1.5)
+        assert actor.position.y == pytest.approx(2.0)
+        assert actor.position.z == pytest.approx(2.5)
+        env.run(until=sqrt(50) / 5.0)
+        assert actor.position == destination
+        actor.deactivate_state("position", task=task)
+        with pytest.raises(SimulationError, match="State 'position'"):
+            field.predict_value_time(actor, destination)
+
+
+def test_cartesian_location_state_supports_multiple_waypoints_and_validation() -> None:
+    class Mover(Actor):
+        position: CartesianLocation = CartesianLocationChangingState().create()
+
+    with EnvironmentContext() as env:
+        task = Task()
+        actor = Mover(name="mover", position=CartesianLocation(0.0, 0.0))
+        with pytest.raises(ValueError):
+            actor.activate_state(
+                "position", task=task, speed=0.0, waypoints=[CartesianLocation(1, 0)]
+            )
+        with pytest.raises(ValueError):
+            actor.activate_state("position", task=task, speed=1.0, waypoints=[])
+        with pytest.raises(TypeError):
+            actor.activate_state(
+                "position", task=task, speed=1.0, waypoints=[GeodeticLocation(1, 2)]
+            )
+
+        actor.activate_state(
+            "position",
+            task=task,
+            speed=1.0,
+            waypoints=[CartesianLocation(1, 0), CartesianLocation(1, 1)],
+        )
+        with pytest.raises(SimulationError):
+            actor.activate_state(
+                "position", task=task, speed=1.0, waypoints=[CartesianLocation(2, 2)]
+            )
+        env.run(until=2.0)
+        assert actor.position == CartesianLocation(1, 1)
+        actor.deactivate_state("position", task=task)
+
+
+def test_geodetic_location_state_uses_ground_speed_and_interpolates_altitude() -> None:
+    class Mover(Actor):
+        position: GeodeticLocation = GeodeticLocationChangingState(recording=True).create()
+
+    with EnvironmentContext() as env:
+        from upstage_des.api import add_stage_variable
+
+        add_stage_variable("stage_model", Spherical)
+        task = Task()
+        start = GeodeticLocation(0.0, 0.0, 100.0)
+        destination = GeodeticLocation(0.0, 1.0, 300.0)
+        distance = Spherical.distance(start.latlon(), destination.latlon(), units="nmi")
+        actor = Mover(name="aircraft", position=start)
+        actor.activate_state("position", task=task, speed=distance, waypoints=[destination])
+        field = actor.__model_fields__["position"]
+        assert isinstance(field, GeodeticLocationChangingState)
+        assert field.predict_value_time(actor, destination) == pytest.approx(1.0)
+        env.run(until=0.5)
+        assert actor.position.lat == pytest.approx(0.0, abs=1e-8)
+        assert actor.position.lon == pytest.approx(0.5, abs=1e-5)
+        assert actor.position.alt == pytest.approx(200.0)
+        actor.deactivate_state("position", task=task)
+
+
+def test_geodetic_location_state_rejects_mixed_angle_units() -> None:
+    class Mover(Actor):
+        position: GeodeticLocation = GeodeticLocationChangingState().create()
+
+    with EnvironmentContext():
+        from upstage_des.api import add_stage_variable
+
+        add_stage_variable("stage_model", Spherical)
+        actor = Mover(name="aircraft", position=GeodeticLocation(0.0, 0.0))
+        with pytest.raises(ValueError, match="angle units"):
+            actor.activate_state(
+                "position",
+                task=Task(),
+                speed=1.0,
+                waypoints=[GeodeticLocation(0.1, 0.1, in_radians=True)],
+            )
 
 
 def test_make_event_for_state_goal_negative_rate() -> None:

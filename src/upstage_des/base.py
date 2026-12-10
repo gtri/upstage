@@ -101,6 +101,10 @@ class SimulationError(UpstageError):
         super().__init__(self.message)
 
 
+class MotionAndDetectionError(SimulationError):
+    """A simulation error raised during motion detection."""
+
+
 @dataclass
 class SpecialContexts:
     """Accessible lists of typed objects for contexts."""

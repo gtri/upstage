@@ -5,13 +5,16 @@
 
 """State descriptor for actor attributes with interception hooks."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from math import isfinite, radians, sqrt
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, Union, cast, get_args, get_origin
 
 import simpy as SIM
 
-from upstage_des.base import SimulationError, UpstageError
+from upstage_des.base import SimulationError, UpstageError, get_stage_variable
+from upstage_des.data_types import CartesianLocation, GeodeticLocation
+from upstage_des.geography.geo_types import EarthProtocol
 
 if TYPE_CHECKING:
     from upstage_des.actor import _BaseActor as Actor
@@ -554,8 +557,11 @@ class _LinearData:
 class LinearChangingState(_ActiveState[float]):
     """A state that changes linearly over time."""
 
-    def predict_value_time(self, obj: "Actor", value: float) -> float | None:
+    def predict_value_time(self, obj: "Actor", value: float) -> float:
         """Get the time when the state will equal a value.
+
+        This may return a negative time if you ask for a value that can't be
+        reached by the rate.
 
         Args:
             obj (ActorLike): The actor
@@ -566,15 +572,13 @@ class LinearChangingState(_ActiveState[float]):
         """
         data: _LinearData | None = obj._state_data[self.name].get("active_data", None)
         if data is None:
-            return None
+            raise SimulationError(f"State '{self.name}' has not been activated to get time.")
         # curr + rate * time = value
         # rate * time = (value - curr)
         # time = (value - curr) / rate
         time = (value - data.value) / data.rate
         reach_time = time + data.start
-        if reach_time > obj.env.now:
-            return reach_time
-        return None
+        return reach_time
 
     def calculate_value(self, obj: "Actor") -> float:
         """Linear change calculation.
@@ -588,7 +592,7 @@ class LinearChangingState(_ActiveState[float]):
         time = obj.env.now
         data: _LinearData | None = obj._state_data[self.name].get("active_data", None)
         if data is None:
-            raise SimulationError(f"Data for state {self.name} not found.")
+            raise SimulationError(f"Data for state '{self.name}' not found.")
         delta = time - data.start
         move = delta * data.rate
         return data.value + move
@@ -616,3 +620,186 @@ class LinearChangingState(_ActiveState[float]):
         v = self.calculate_value(obj)
         obj._state_data[self.name]["active_data"] = None
         self.base_deactivate(obj, v)
+
+
+@dataclass
+class _WaypointSegment[T]:
+    """One segment in a location state path."""
+
+    start: T
+    end: T
+    distance: float
+    duration: float
+
+
+class _WaypointChangingState[T](_ActiveState[T]):
+    """Shared active-state behavior for movement through location waypoints."""
+
+    location_type: type
+
+    def _validate_path(self, current: T, waypoints: list[T], obj: "Actor") -> None:
+        if not isinstance(current, self.location_type):
+            raise TypeError(f"state {self.name} requires {self.location_type.__name__}")
+        if any(not isinstance(waypoint, self.location_type) for waypoint in waypoints):
+            raise TypeError(f"all waypoints must be {self.location_type.__name__}")
+
+    def _distance(self, obj: "Actor", start: T, end: T) -> float:
+        raise NotImplementedError
+
+    def activate(self, obj: "Actor", **kwargs: Any) -> None:
+        """Start movement at ground speed in the stage distance units."""
+        speed = kwargs.pop("speed", None)
+        waypoints = kwargs.pop("waypoints", None)
+        if not isinstance(speed, (int, float)) or isinstance(speed, bool):
+            raise ValueError("speed must be a finite number greater than zero")
+        if not isinstance(waypoints, Sequence) or isinstance(waypoints, (str, bytes)):
+            raise ValueError("waypoints must be a sequence of locations")
+        if not isfinite(speed):
+            raise ValueError("speed must be a finite number greater than zero")
+        if speed <= 0:
+            raise ValueError("speed must be greater than zero")
+        if not waypoints:
+            raise ValueError("waypoints must contain at least one location")
+
+        current = self.__get__(obj, obj.__class__)
+        path_waypoints = list(waypoints)
+        self._validate_path(current, path_waypoints, obj)
+        segments: list[_WaypointSegment[T]] = []
+        start = current
+        for end in path_waypoints:
+            distance = self._distance(obj, start, end)
+            if distance > 0:
+                segments.append(_WaypointSegment(start, end, distance, distance / speed))
+            start = end
+        if not segments:
+            raise ValueError("waypoints must include a location different from the current value")
+
+        data = {
+            "started_at": obj.env.now,
+            "segments": segments,
+            "waypoints": path_waypoints,
+            "total_duration": sum(segment.duration for segment in segments),
+        }
+        obj._state_data[self.name]["active_data"] = data
+        self.base_activate(obj, current, allow_active=False)
+
+    def _active_data(self, obj: "Actor") -> dict[str, Any]:
+        data = obj._state_data[self.name].get("active_data")
+        if data is None:
+            raise SimulationError(f"Data for state {self.name} not found.")
+        return cast(dict[str, Any], data)
+
+    def _interpolate(self, obj: "Actor", start: T, end: T, fraction: float) -> T:
+        raise NotImplementedError
+
+    def calculate_value(self, obj: "Actor") -> T:
+        """Return the location at the current simulation time."""
+        data = self._active_data(obj)
+        elapsed = max(0.0, obj.env.now - data["started_at"])
+        remaining = elapsed
+        for segment in data["segments"]:
+            if remaining <= segment.duration:
+                fraction = remaining / segment.duration
+                return self._interpolate(obj, segment.start, segment.end, fraction)
+            remaining -= segment.duration
+        return cast(T, data["segments"][-1].end)
+
+    def _same_location(self, first: T, second: object) -> bool:
+        # TODO: This may need a tolerance check.
+        return isinstance(second, self.location_type) and first == second
+
+    def predict_value_time(self, obj: "Actor", value: T) -> float:
+        """Return the absolute time when the path reaches its final waypoint."""
+        if not obj._state_data[self.name].get("is_active", False):
+            raise SimulationError(f"State '{self.name}' has not been activated to get time.")
+        data = self._active_data(obj)
+        if not self._same_location(cast(T, data["segments"][-1].end), value):
+            raise ValueError(f"State {self.name} did not have a proper waypoint.")
+        return float(data["started_at"] + data["total_duration"])
+
+    def deactivate(self, obj: "Actor", **kwargs: Any) -> None:
+        """Stop movement and retain the location at the deactivation time."""
+        value = self.calculate_value(obj)
+        obj._state_data[self.name]["active_data"] = None
+        self.base_deactivate(obj, value)
+
+
+class CartesianLocationChangingState(_WaypointChangingState[CartesianLocation]):
+    """Move through Cartesian locations at a constant stage-unit speed.
+
+    The speed uses stage distance units per simulation time unit. Cartesian
+    coordinates use one unit system, and altitude-unit conversion is ignored.
+    """
+
+    location_type = CartesianLocation
+
+    def __init__(self, *, recording: bool = False) -> None:
+        """Create a Cartesian waypoint state.
+
+        Activation requires a positive speed and one or more waypoints. The
+        speed uses the stage distance units per simulation time unit.
+        """
+        super().__init__(recording=recording, type_check_each=True)
+
+    def _distance(self, obj: "Actor", start: CartesianLocation, end: CartesianLocation) -> float:
+        return sqrt((end.x - start.x) ** 2 + (end.y - start.y) ** 2 + (end.z - start.z) ** 2)
+
+    def _interpolate(
+        self, obj: "Actor", start: CartesianLocation, end: CartesianLocation, fraction: float
+    ) -> CartesianLocation:
+        return CartesianLocation(
+            start.x + fraction * (end.x - start.x),
+            start.y + fraction * (end.y - start.y),
+            start.z + fraction * (end.z - start.z),
+            use_altitude_units=start.use_altitude_units,
+        )
+
+
+class GeodeticLocationChangingState(_WaypointChangingState[GeodeticLocation]):
+    """Move along geodetic paths at constant ground speed.
+
+    The speed uses stage distance units per simulation time unit. The Earth
+    model supplies surface distance and path direction. Altitude changes
+    linearly and does not change travel time.
+    """
+
+    location_type = GeodeticLocation
+
+    def __init__(self, *, recording: bool = False) -> None:
+        """Create a geodetic waypoint state.
+
+        The speed is ground speed in the stage distance units per simulation
+        time unit. Altitude changes linearly and does not affect travel time.
+        """
+        super().__init__(recording=recording, type_check_each=True)
+
+    def _validate_path(
+        self, current: GeodeticLocation, waypoints: list[GeodeticLocation], obj: "Actor"
+    ) -> None:
+        super()._validate_path(current, waypoints, obj)
+        if any(waypoint.in_radians != current.in_radians for waypoint in waypoints):
+            raise ValueError("all geodetic locations must use the same angle units")
+
+    def _distance(self, obj: "Actor", start: GeodeticLocation, end: GeodeticLocation) -> float:
+        earth = cast(EarthProtocol, get_stage_variable("stage_model"))
+        return earth.distance(start.latlon(), end.latlon(), units=obj.stage.distance_units)
+
+    def _interpolate(
+        self, obj: "Actor", start: GeodeticLocation, end: GeodeticLocation, fraction: float
+    ) -> GeodeticLocation:
+        earth = cast(EarthProtocol, get_stage_variable("stage_model"))
+        distance, bearing = earth.distance_and_bearing(
+            start.latlon(), end.latlon(), units=obj.stage.distance_units
+        )
+        moved = earth.point_from_bearing_dist(
+            start.latlon(), bearing, distance * fraction, obj.stage.distance_units
+        )
+        lat, lon = moved
+        if start.in_radians:
+            lat, lon = radians(lat), radians(lon)
+        return GeodeticLocation(
+            lat,
+            lon,
+            start.alt + fraction * (end.alt - start.alt),
+            in_radians=start.in_radians,
+        )

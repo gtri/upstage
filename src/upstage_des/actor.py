@@ -356,7 +356,11 @@ class _BaseActor(UpstageBase):
         _state = self.__model_fields__[state]
         assert isinstance(_state, _ActiveState)
         self._lock_state(state=state, cause=task)
-        _state.activate(self, **state_kwargs)
+        try:
+            _state.activate(self, **state_kwargs)
+        except Exception:
+            self._unlock_state(state=state, cause=task)
+            raise
 
     def deactivate_state(self, state: str, *, task: "Task", **kwargs: Any) -> None:
         """Deactivate an already active state.
