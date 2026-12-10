@@ -4,3 +4,12 @@
 # See the LICENSE file in the project root for complete license terms and disclaimers.
 
 """Motion management and interactions."""
+
+from upstage_des.motion.motion import (
+    DetectionModel,
+    EarthDetectionModel,
+    MotionManager,
+    SensorProtocol,
+)
+
+__all__ = ("DetectionModel", "SensorProtocol", "EarthDetectionModel", "MotionManager")

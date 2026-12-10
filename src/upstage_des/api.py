@@ -53,6 +53,12 @@ from upstage_des.events import (
     make_timeout_or_event,
     make_timeout_until,
 )
+from upstage_des.motion.motion import (
+    DetectionModel,
+    EarthDetectionModel,
+    MotionManager,
+    SensorProtocol,
+)
 from upstage_des.resources import (
     SelfMonitoringContainer,
     SelfMonitoringFilterStore,
@@ -145,4 +151,8 @@ __all__ = [
     "SelfMonitoringSortedFilterStore",
     "SelfMonitoringFilterStore",
     "SelfMonitoringContainer",
+    "DetectionModel",
+    "SensorProtocol",
+    "EarthDetectionModel",
+    "MotionManager",
 ]

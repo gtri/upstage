@@ -632,6 +632,33 @@ class _WaypointSegment[T]:
     duration: float
 
 
+@dataclass(frozen=True)
+class TrajectorySegment[T]:
+    """A time-parametrized segment of an active location trajectory."""
+
+    start: T
+    end: T
+    start_time: float
+    end_time: float
+
+
+@dataclass(frozen=True)
+class Trajectory[T]:
+    """An immutable active location trajectory."""
+
+    segments: tuple[TrajectorySegment[T], ...]
+
+    @property
+    def start_time(self) -> float:
+        """Return the absolute trajectory start time."""
+        return self.segments[0].start_time
+
+    @property
+    def end_time(self) -> float:
+        """Return the absolute trajectory end time."""
+        return self.segments[-1].end_time
+
+
 class _WaypointChangingState[T](_ActiveState[T]):
     """Shared active-state behavior for movement through location waypoints."""
 
@@ -682,12 +709,25 @@ class _WaypointChangingState[T](_ActiveState[T]):
         }
         obj._state_data[self.name]["active_data"] = data
         self.base_activate(obj, current, allow_active=False)
+        obj._notify_motion_managers()
 
     def _active_data(self, obj: "Actor") -> dict[str, Any]:
         data = obj._state_data[self.name].get("active_data")
         if data is None:
             raise SimulationError(f"Data for state {self.name} not found.")
         return cast(dict[str, Any], data)
+
+    def get_trajectory(self, obj: "Actor") -> Trajectory[T]:
+        """Return the current immutable trajectory for an active actor."""
+        data = self._active_data(obj)
+        time = data["started_at"]
+        segments: list[TrajectorySegment[T]] = []
+        for segment in data["segments"]:
+            segments.append(
+                TrajectorySegment(segment.start, segment.end, time, time + segment.duration)
+            )
+            time += segment.duration
+        return Trajectory(tuple(segments))
 
     def _interpolate(self, obj: "Actor", start: T, end: T, fraction: float) -> T:
         raise NotImplementedError
@@ -722,6 +762,7 @@ class _WaypointChangingState[T](_ActiveState[T]):
         value = self.calculate_value(obj)
         obj._state_data[self.name]["active_data"] = None
         self.base_deactivate(obj, value)
+        obj._notify_motion_managers()
 
 
 class CartesianLocationChangingState(_WaypointChangingState[CartesianLocation]):

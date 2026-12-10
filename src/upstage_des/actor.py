@@ -413,6 +413,21 @@ class _BaseActor(UpstageBase):
         assert type(_state) is LinearChangingState
         self.activate_state(state, rate=rate, task=task)
 
+    def get_trajectory(self) -> Any:
+        """Return the active location trajectory, if one exists."""
+        for state in self.__model_fields__.values():
+            getter = getattr(state, "get_trajectory", None)
+            if getter is not None and self._state_data[state.name].get("is_active", False):
+                return getter(self)
+        return None
+
+    def _notify_motion_managers(self) -> None:
+        """Notify stage managers that this actor's trajectory changed."""
+        for manager in self.stage.managers.values():
+            callback = getattr(manager, "trajectory_changed", None)
+            if callback is not None:
+                callback(self)
+
     def deactivate_linear_state(self, state: str, *, task: "Task") -> None:
         """Deactivate a linear changing state.
 
